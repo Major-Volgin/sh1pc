@@ -54,6 +54,9 @@ int Pc_LangPackActive(void);
 /* `!font=portuguese`: the 126-cell PAL layout, with a-tilde, o-tilde and the
  * eight accented capitals built from the atlas's own accents at upload. */
 #define LANG_PACK_FONT_PORTUGUESE 5
+/* `!font=arabic`: ordinary Arabic text in reading order; the loader joins the
+ * letters and lays each line out right to left (lang_ar_pack.c). */
+#define LANG_PACK_FONT_ARABIC   6
 
 /* The two that index the embedded kanji font rather than the glyph atlas. */
 #define LangPackFontIsKanji(f) ((f) == LANG_PACK_FONT_SJIS || (f) == LANG_PACK_FONT_CHINESE)
@@ -75,7 +78,8 @@ void        Pc_LangPackListRescan(void);
 const char* Pc_LangPackName(void);
 
 /* The active pack's own TrueType face (!ttf=, a file in gamedata/font), or
- * NULL: its Cyrillic-grid letters are drawn from it instead of russian.ttf. */
+ * NULL: an Arabic pack's letters are drawn from it, and a Cyrillic one's
+ * instead of from russian.ttf. */
 const char* Pc_LangPackTtf(void);
 
 /* "gamedata/lang/<code>" when the active pack replaces game files from there

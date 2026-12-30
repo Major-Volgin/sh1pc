@@ -480,7 +480,7 @@ def main():
     ap.add_argument("--code", required=True, help="language id, e.g. pl")
     ap.add_argument("--name", required=True, help="English name, e.g. Polish")
     ap.add_argument("--menu", default=None, help="options-menu label (default: --name)")
-    ap.add_argument("--font", default="latin", choices=["latin", "polish", "cyrillic", "sjis", "chinese"],
+    ap.add_argument("--font", default="latin", choices=["latin", "polish", "cyrillic", "sjis", "chinese", "arabic"],
                     help="glyph set the pack needs (lang_pack.c !font)")
     ap.add_argument("--out", default=None, help="output .lang path")
     ap.add_argument("--supplement", default=None,

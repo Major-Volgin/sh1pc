@@ -60,8 +60,7 @@ static int QuickScriptWanted(void)
     {
         int font = Pc_LangPackFont();
 
-        /* The Arabic pack draws the game's text through the Cyrillic grid, but
-         * the port's overlays are real Arabic, from the Arabic discs' tables. */
+        /* The overlays' Arabic is compiled in, the Arabic discs' tables. */
         if (strcmp(Pc_LangPackCode(), "ar") == 0)
             return LANG_QUICK_SCRIPT_ARABIC;
 

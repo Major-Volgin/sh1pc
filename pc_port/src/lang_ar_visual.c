@@ -15,8 +15,6 @@
 
 #include <string.h>
 
-#define AV_MAX 512
-
 enum { J_NONE = 0, J_RIGHT, J_DUAL, J_CAUSING, J_TRANSPARENT };
 
 /* Presentation Forms-B base (isolated form) for U+0621..U+064A, and how each
@@ -198,29 +196,15 @@ static int Utf8Put(unsigned int cp, char* out, int room)
     return 0;
 }
 
-const char* Pc_LangVisual(const char* in, char* buf, int bufSize)
+int Pc_LangVisualLine(const unsigned int* in, int n, unsigned int* out)
 {
-    unsigned int  logical[AV_MAX];
-    unsigned int  cps[AV_MAX];
-    unsigned char ltr[AV_MAX];
-    const char*   p   = in;
-    int           n   = 0;
-    int           any = 0;
+    unsigned int  cps[LANG_VISUAL_MAX];
+    unsigned char ltr[LANG_VISUAL_MAX];
     int           i, j, o;
 
-    if (in == NULL || buf == NULL || bufSize <= 0)
-        return in;
-
-    while (*p != '\0' && n < AV_MAX)
-    {
-        logical[n] = Pc_LangUtf8Next(&p);
-        any |= IsArabic(logical[n]);
-        n++;
-    }
-    if (!any)
-        return in;
-
-    n = Shape(logical, n, cps);
+    if (n > LANG_VISUAL_MAX)
+        n = LANG_VISUAL_MAX;
+    n = Shape(in, n, cps);
 
     /* Signs and separators that belong to a number travel with it, so "+15",
      * "50%" and "1.5" stay whole instead of splitting around the RTL text. */
@@ -254,7 +238,7 @@ const char* Pc_LangVisual(const char* in, char* buf, int bufSize)
     }
 
     o = 0;
-    for (i = n - 1; i >= 0 && o < bufSize - 4; i--)
+    for (i = n - 1; i >= 0; i--)
     {
         if (ltr[i])
         {
@@ -263,14 +247,41 @@ const char* Pc_LangVisual(const char* in, char* buf, int bufSize)
             while (start > 0 && ltr[start - 1])
                 start--;
             for (j = start; j <= i; j++)
-                o += Utf8Put(cps[j], buf + o, bufSize - 1 - o);
+                out[o++] = cps[j];
             i = start;
         }
         else
         {
-            o += Utf8Put(Mirror(cps[i]), buf + o, bufSize - 1 - o);
+            out[o++] = Mirror(cps[i]);
         }
     }
+    return o;
+}
+
+const char* Pc_LangVisual(const char* in, char* buf, int bufSize)
+{
+    unsigned int logical[LANG_VISUAL_MAX];
+    unsigned int visual[LANG_VISUAL_MAX];
+    const char*  p   = in;
+    int          n   = 0;
+    int          any = 0;
+    int          i, o;
+
+    if (in == NULL || buf == NULL || bufSize <= 0)
+        return in;
+
+    while (*p != '\0' && n < LANG_VISUAL_MAX)
+    {
+        logical[n] = Pc_LangUtf8Next(&p);
+        any |= IsArabic(logical[n]);
+        n++;
+    }
+    if (!any)
+        return in;
+
+    n = Pc_LangVisualLine(logical, n, visual);
+    for (i = 0, o = 0; i < n && o < bufSize - 4; i++)
+        o += Utf8Put(visual[i], buf + o, bufSize - 1 - o);
     buf[o] = '\0';
     return buf;
 }

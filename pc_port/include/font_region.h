@@ -88,6 +88,10 @@ int  Font_HiresAtlasScale(int w, int h);
 /* Russian replaces the whole atlas with the Cyrillic one (font_ru.inc). */
 void Font_UseRussianLayout(void);
 
+/* Arabic draws from an atlas of its own, made from the pack's face; returns 0,
+ * changing nothing, when that face cannot be read. */
+int  Font_UseArabicLayout(void);
+
 /* Build the active pack's letterforms into freshly-read FONT16 pixels, before
  * upload. No-op when the active pack needs no glyphs of its own. */
 void Font_PatchPackGlyphs(void* pixels, int widthWords, int height);

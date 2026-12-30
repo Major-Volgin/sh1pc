@@ -8,6 +8,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "lang_ar.h"   /* Pc_LangArPackText */
 #include "lang_ru.h"   /* Pc_RuPackByte: Cyrillic -> the pack atlas's bytes */
 #include "sh_log.h"
 
@@ -28,6 +29,8 @@ typedef struct {
 } s_PackEntry;
 
 static char*        s_Data;
+static char*        s_ArText;  /* an Arabic pack's values as drawn, which can outgrow the file's */
+static size_t       s_ArTextUsed;
 static s_PackEntry* s_Table;
 static int          s_Mask;
 static int          s_Count;
@@ -307,7 +310,9 @@ void Pc_LangPackFree(void)
     for (i = 0; s_Table != NULL && i <= s_Mask; i++)
         free(s_Table[i].utf8);
     free(s_Data);
+    free(s_ArText);
     free(s_Table);
+    s_ArText   = NULL;
     s_Data     = NULL;
     s_Table    = NULL;
     s_Count    = 0;
@@ -355,6 +360,8 @@ static int PackFontFromName(const char* v)
         return LANG_PACK_FONT_CHINESE;
     if (strcmp(v, "portuguese") == 0)
         return LANG_PACK_FONT_PORTUGUESE;
+    if (strcmp(v, "arabic") == 0)
+        return LANG_PACK_FONT_ARABIC;
     return LANG_PACK_FONT_LATIN;
 }
 
@@ -540,6 +547,23 @@ void Pc_LangPackListRescan(void)
     s_PackListCount = -1;
 }
 
+static char* ArabicValue(char* s, size_t fileSize)
+{
+    const size_t cap = AR_PACK_TEXT_ROOM(fileSize);
+    char*        out;
+
+    if (s_ArText == NULL)
+    {
+        s_ArText     = (char*)malloc(cap);
+        s_ArTextUsed = 0;
+        if (s_ArText == NULL)
+            return s;
+    }
+    out = s_ArText + s_ArTextUsed;
+    s_ArTextUsed += Pc_LangArPackText(s, out, cap - s_ArTextUsed) + 1;
+    return out;
+}
+
 int Pc_LangPackLoad(const char* code)
 {
     char   path[128];
@@ -656,7 +680,10 @@ int Pc_LangPackLoad(const char* code)
             char* utf8 = NULL;
             if (strncmp(line, "MENU.", 5) == 0 || strncmp(line, "QUICK.", 6) == 0)
                 utf8 = strdup(eq);
-            TranscodeValue(eq);
+            if (s_Font == LANG_PACK_FONT_ARABIC)
+                eq = ArabicValue(eq, (size_t)size);
+            else
+                TranscodeValue(eq);
             TableInsert(line, eq, utf8);
         }
     }

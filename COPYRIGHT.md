@@ -75,6 +75,7 @@ Each keeps its own license. None of them are covered by §1.
 | xxHash | `pc_port/include/xxhash.h` | BSD 2-Clause |
 | UnRAR | `pc_port/third_party/unrar/` (when present) | UnRAR license — **may not be used to recreate the RAR compression algorithm** |
 | Oswald, Barlow Semi Condensed | `pc_port/assets/gamedata/font/` | SIL Open Font License 1.1 (`pc_port/assets/licenses/OFL.txt`) |
+| Arabic pack face: letters from Amiri Bold, the rest from Tinos (built by `pc_port/tools/make_arabic_font.py`) | `pc_port/assets/gamedata/font/arabic_glyphs.ttf` | SIL Open Font License 1.1 (`pc_port/assets/licenses/LICENSE-Amiri.txt`; Tinos: `LICENSE-Tinos.txt`) |
 | 7-Zip components | as used by the launcher | `pc_port/assets/licenses/LICENSE-7zip.txt` |
 | SDL2, OpenAL Soft | linked at build time, not vendored | zlib / LGPL respectively |
 

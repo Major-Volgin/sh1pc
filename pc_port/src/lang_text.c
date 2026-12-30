@@ -1167,7 +1167,8 @@ static void LangInitBody(void)
 
     if (g_PcConfig.language >= LANG_PACK_FIRST)
     {
-        if (Pc_LangPackLoad(Pc_LangIdForSlot(g_PcConfig.language)))
+        if (Pc_LangPackLoad(Pc_LangIdForSlot(g_PcConfig.language)) &&
+            (Pc_LangPackFont() != LANG_PACK_FONT_ARABIC || Font_UseArabicLayout()))
         {
             /* Whatever letterforms this pack needs; the atlas itself is built
              * at FONT16 upload (Font_PatchPackGlyphs). */
@@ -1180,7 +1181,8 @@ static void LangInitBody(void)
              * and needs none either way. */
             if (!LangPackFontIsKanji(Pc_LangPackFont()))
             {
-                Font_UseEurAtlas();
+                if (Pc_LangPackFont() != LANG_PACK_FONT_ARABIC) /* has its own */
+                    Font_UseEurAtlas();
                 Pc_KanjiSetChinese(0); /* in case the last pack was Chinese */
             }
 
@@ -1221,6 +1223,7 @@ static void LangInitBody(void)
         }
         SH_WARN("[LANG] pack '%s' unavailable (region=%d) — English",
                 Pc_LangIdForSlot(g_PcConfig.language), (int)g_GameRegion);
+        Pc_LangPackFree();
         g_PcConfig.language = 0;
     }
     else

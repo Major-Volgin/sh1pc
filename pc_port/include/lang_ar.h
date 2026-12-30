@@ -13,6 +13,8 @@
 #ifndef LANG_AR_H
 #define LANG_AR_H
 
+#include <stddef.h>
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -42,6 +44,12 @@ const char* Pc_ArMenuText(const char* us);
 /* Shape logical-order UTF-8 Arabic into that disc's FONT16 bytes; returns the
  * length written (NUL-terminated, truncated to outCap). */
 int Pc_ArEncode(const char* utf8, int disc, char* out, int outCap);
+
+/* A value of the Arabic language pack (!font=arabic: UTF-8, reading order) into
+ * the bytes its atlas draws, left to right; returns the length written. Codes
+ * can multiply when a line is turned round, hence the room a pack needs. */
+#define AR_PACK_TEXT_ROOM(packBytes) ((packBytes) * 4 + 16)
+size_t Pc_LangArPackText(const char* in, char* out, size_t outSize);
 
 /* Layout constants the patches rewrote: `ar` on that disc, `def` otherwise. */
 #define PC_AR_USA(ar, def) (Pc_ArDisc() == AR_DISC_USA_MANSOUR ? (ar) : (def))

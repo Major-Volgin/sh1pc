@@ -78,6 +78,28 @@ static const s_FontLayout s_FontLayout_EUR_PL = { 126, 128, 6, 0x0C, 0x3FF3, 31,
 /* Not const: a TrueType face brings its own letter spacing (Font_RuTtfLive). */
 static s_FontLayout       s_FontLayout_EUR_RU = { 126, 128, 6, 0x0C, 0x3FF3, 31, FONT_RU_WIDTHS };
 
+/* Arabic has 125 joining forms, and the menus' untranslated English still wants
+ * its Latin, so its pack has an atlas of its own: a cell for every byte from
+ * 0x27 up, the forms at 0x80-0xFC in Unicode order (Pc_LangArPackText). It
+ * lives only in a pinned override. Its CLUT is a spot inside the display
+ * buffer, which no texture's palette can occupy, so the key is never shared
+ * with the art that really is at that page. */
+#define AR_CELLS   (0x100 - GLYPH_TABLE_ASCII_OFFSET)
+#define AR_ROWS    ((AR_CELLS + 20) / 21)
+#define AR_VRAM_X  768
+#define AR_VRAM_Y  0
+#define AR_VRAM_W  64
+#define AR_VRAM_H  (AR_ROWS * 16)
+#define AR_CLUT_X  160
+#define AR_CLUT_Y  100
+#define AR_CLUT_ID ((AR_CLUT_Y << 6) | (AR_CLUT_X >> 4))
+
+static unsigned char      s_ArabicWidths[AR_CELLS];
+static const s_FontLayout s_FontLayout_Arabic = { AR_CELLS, AR_VRAM_Y, 16, 0x0C, AR_CLUT_ID, 31, s_ArabicWidths };
+static int                s_ArabicLayoutActive;
+static unsigned char*     s_ArabicImage; /* drawn, not yet registered */
+static int                s_ArabicImageW, s_ArabicImageH;
+
 const s_FontLayout* g_FontLayout = &s_FontLayout_USA;
 
 /* The Polish pack's byte window (0xA2-0xB3) overlaps letters a Cyrillic PAL
@@ -238,7 +260,7 @@ int Font_MapChar(unsigned int charCode, s_GlyphEmit emits[2])
     const s_FontLayout* layout = g_FontLayout;
     int                 cell;
 
-    if (charCode < 0x80)
+    if (charCode < 0x80 || s_ArabicLayoutActive)
     {
         cell = (int)charCode - GLYPH_TABLE_ASCII_OFFSET;
     }
@@ -1184,6 +1206,7 @@ void Font_ResetLayout(void)
     s_PolishLayoutActive = 0;
     s_RussianLayoutActive = 0;
     s_PtLayoutActive = 0;
+    s_ArabicLayoutActive = 0;
 
     g_FontLayout = (g_GameRegion == Region_EUR) ? &s_FontLayout_EUR : &s_FontLayout_USA;
 }
@@ -1192,6 +1215,7 @@ void Font_ApplyRegionPatches(void)
 {
     s_PolishLayoutActive = 0;
     s_RussianLayoutActive = 0;
+    s_ArabicLayoutActive = 0;
 
     if (g_GameRegion != Region_EUR)
     {
@@ -1604,7 +1628,7 @@ int Font_IsTextPrim(int tpage, int clut)
     (void)tpage;
     if ((cx == 304 || cx == 288) && cy >= 496)
         return 1;
-    return c == ((GRID_CLUT_Y << 6) | (GRID_CLUT_X >> 4)) || c == Pc_KanjiClutId();
+    return c == ((GRID_CLUT_Y << 6) | (GRID_CLUT_X >> 4)) || c == Pc_KanjiClutId() || c == AR_CLUT_ID;
 }
 
 /* TrueType faces drawn into the 21x6 grid a hi-res font pack uses, so everything
@@ -2085,9 +2109,8 @@ void Font_DefaultFaceRefresh(int force)
     SH_LOG("[FONT] built-in font %s", FontFaceWanted() ? "switched on" : "switched off");
 }
 
-/* A pack that brings its own face (!ttf) draws the Cyrillic grid from it; the
- * Arabic pack reuses that grid for its glyph forms, and must not take over
- * russian.ttf from the Russian pack. */
+/* A Cyrillic pack that brings its own face (!ttf) draws the grid from it, and
+ * must not take over russian.ttf from the Russian pack. */
 static const char* FontRuTtfPath(void)
 {
     static char path[96];
@@ -2160,6 +2183,113 @@ static unsigned char* FontRuBuildFromTtf(int* outW, int* outH)
     *outW = W;
     *outH = H;
     return rgba;
+}
+
+static unsigned int FontArabicCodepoint(int cell, unsigned int* alt)
+{
+    const int byte = cell + GLYPH_TABLE_ASCII_OFFSET;
+
+    *alt = 0;
+    switch (byte)
+    {
+        case 0x7F: return '%';
+        case 0xFD: return 0x61F;
+        case 0xFE: return 0x60C;
+        case 0xFF: return 0x61B;
+        default:   break;
+    }
+    return (byte >= 0x80) ? 0xFE80u + (unsigned int)(byte - 0x80) : FontTtfSymbol(cell, alt);
+}
+
+int Font_UseArabicLayout(void)
+{
+    static char    s_builtFor[96];
+    const char*    own = Pc_LangPackTtf();
+    char           path[96];
+    const int      S = FONT_TTF_SCALE;
+    const int      W = FONT_PAGE_PX * S, H = AR_VRAM_H * S;
+    unsigned char* cov;
+    s_TtfFace      face;
+    int            cell, drawn = 0;
+
+    snprintf(path, sizeof(path), "gamedata/font/%s", own != NULL ? own : "arabic_glyphs.ttf");
+    if (strcmp(path, s_builtFor) != 0)
+    {
+        if (!FontTtfOpen(&face, path, 'H', 'x'))
+        {
+            SH_WARN("[FONT] %s could not be read - Arabic has no letters to draw with", path);
+            return 0;
+        }
+        free(s_ArabicImage);
+        s_ArabicImage = (unsigned char*)calloc((size_t)W * (size_t)H, 4);
+        cov           = (unsigned char*)malloc((size_t)(CELL_W * S) * (size_t)(CELL_H * S));
+        if (s_ArabicImage == NULL || cov == NULL)
+        {
+            free(s_ArabicImage);
+            free(cov);
+            free(face.data);
+            s_ArabicImage = NULL;
+            s_builtFor[0] = '\0';
+            return 0;
+        }
+
+        for (cell = 0; cell < AR_CELLS; cell++)
+        {
+            unsigned int alt = 0;
+            unsigned int cp  = FontArabicCodepoint(cell, &alt);
+            int          glyph = (cp != 0) ? stbtt_FindGlyphIndex(&face.info, (int)cp) : 0;
+            const int    ox = (cell % ATLAS_COLS) * CELL_W * S, oy = (cell / ATLAS_COLS) * CELL_H * S;
+            int          adv = 0;
+
+            if (glyph == 0 && alt != 0)
+                glyph = stbtt_FindGlyphIndex(&face.info, (int)alt);
+            if (cell == 25)
+            {
+                FontTtfStarCell(s_ArabicImage, W, ox, oy, cov);
+                adv = s_GlyphWidths_EUR[cell];
+            }
+            else if (glyph != 0)
+            {
+                drawn += FontTtfDrawCell(&face, glyph, FontTtfFlags(cp), -1, 0, 0, s_ArabicImage, W, ox, oy, cov, &adv);
+            }
+            s_ArabicWidths[cell] = (unsigned char)adv;
+        }
+        free(cov);
+        free(face.data);
+        s_ArabicImageW = W;
+        s_ArabicImageH = H;
+        snprintf(s_builtFor, sizeof(s_builtFor), "%s", path);
+        SH_LOG("[FONT] Arabic font drawn from %s: %d letters at %dx (%dx%d)", path, drawn, S, W, H);
+    }
+
+    g_FontLayout         = &s_FontLayout_Arabic;
+    s_ArabicLayoutActive = 1;
+    return 1;
+}
+
+/* Hand the drawn atlas to the renderer. It stays registered when the language
+ * changes, for the frames already built with it (see s_HiresGridRegistered). */
+static void FontArabicRegister(void)
+{
+    int ok;
+
+    if (s_ArabicImage == NULL)
+        return;
+
+    HiresOverride_SetForceNearestUpload(1);
+    ok = HiresOverride_RegisterRGBAKeyed("Arabic font", s_ArabicImage, s_ArabicImageW, s_ArabicImageH,
+                                         AR_VRAM_X, AR_VRAM_Y, AR_VRAM_W, AR_VRAM_H,
+                                         AR_CLUT_X, AR_CLUT_Y, 4, 0) == 0 &&
+         HiresOverride_PinVramRect(AR_VRAM_X, AR_VRAM_Y, AR_VRAM_W, AR_VRAM_H,
+                                   AR_CLUT_X, AR_CLUT_Y, 4, 1) == 0;
+    HiresOverride_SetForceNearestUpload(0);
+    if (!ok)
+    {
+        SH_WARN("[FONT] could not register the Arabic font");
+        return;
+    }
+    free(s_ArabicImage);
+    s_ArabicImage = NULL;
 }
 
 /* The Latin atlas from the default face, with the game's advances. A cell the
@@ -2532,7 +2662,10 @@ void Font_HiresGridSync(void)
     int                flags;
     unsigned long long hash;
 
-    if (g_GameRegion == Region_EUR || g_FontLayout->rowsPerPage == 1)
+    if (s_ArabicLayoutActive)
+        FontArabicRegister();
+
+    if (g_GameRegion == Region_EUR || g_FontLayout->rowsPerPage == 1 || s_ArabicLayoutActive)
     {
         if (s_HiresGridLive)
         {

@@ -9,6 +9,7 @@
 extern float Pc_ScreenFadeAmount(void);
 #include "game.h"
 
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -84,7 +85,8 @@ int Pc_TtfText_Needed(void)
     /* Arabic discs repaint every Latin cell; the Russian discs and the
      * Cyrillic pack repaint the Latin capitals, which every title uses. */
     return Pc_ArActive() || Pc_RuActive() ||
-           (Pc_LangPackActive() && Pc_LangPackFont() == LANG_PACK_FONT_CYRILLIC);
+           (Pc_LangPackActive() &&
+            (Pc_LangPackFont() == LANG_PACK_FONT_CYRILLIC || Pc_LangPackFont() == LANG_PACK_FONT_ARABIC));
 }
 
 static int tt_cyrillic(void)
@@ -264,15 +266,37 @@ static int tt_bake(s_TtBake* b, const char* text, int pxH)
         if (prev)
             x += scale * (float)stbtt_GetCodepointKernAdvance(&s_font, prev, cp);
         stbtt_GetCodepointHMetrics(&s_font, cp, &adv, &lsb);
-        stbtt_GetCodepointBitmapBox(&s_font, cp, scale, scale, &x0, &y0, &x1, &y1);
         {
-            int gx = (int)x + x0;
-            int gy = base + y0;
-            int gw = x1 - x0;
-            int gh = y1 - y0;
+            /* Joined Arabic letters overlap: keep the pen's fraction and merge
+             * each glyph, or its box erases the end of the one before it. */
+            float shift = x - floorf(x);
+            int   gw, gh, gx, gy, px, py;
 
-            if (gw > 0 && gh > 0 && gx >= 0 && gy >= 0 && gx + gw <= w && gy + gh <= h)
-                stbtt_MakeCodepointBitmap(&s_font, alpha + gy * w + gx, gw, gh, w, scale, scale, cp);
+            stbtt_GetCodepointBitmapBoxSubpixel(&s_font, cp, scale, scale, shift, 0.0f, &x0, &y0, &x1, &y1);
+            gw = x1 - x0;
+            gh = y1 - y0;
+            gx = (int)floorf(x) + x0;
+            gy = base + y0;
+            if (gw > 0 && gh > 0)
+            {
+                unsigned char* ink = (unsigned char*)calloc((size_t)gw * (size_t)gh, 1);
+
+                if (ink != NULL)
+                {
+                    stbtt_MakeCodepointBitmapSubpixel(&s_font, ink, gw, gh, gw, scale, scale, shift, 0.0f, cp);
+                    for (py = 0; py < gh; py++)
+                    {
+                        for (px = 0; px < gw; px++)
+                        {
+                            int dx = gx + px, dy = gy + py;
+
+                            if (dx >= 0 && dy >= 0 && dx < w && dy < h && ink[py * gw + px] > alpha[dy * w + dx])
+                                alpha[dy * w + dx] = ink[py * gw + px];
+                        }
+                    }
+                    free(ink);
+                }
+            }
         }
         x   += scale * (float)adv;
         prev = cp;

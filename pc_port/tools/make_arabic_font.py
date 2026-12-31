@@ -6,6 +6,7 @@ font_region.c rasterises each form into a 12x16 cell with a whole-pixel advance.
 Joined letters only meet if their outlines are made for that: every advance a
 whole number of cell pixels, a stroke that joins leftwards inked from x = 0,
 and one that joins rightwards reaching past its advance, over the next cell.
+Vowel marks get cells of their own, which font_region.c stacks on a letter.
 This takes the forms from an ordinary Arabic face and refits them so. Digits,
 Latin and the rest of the punctuation stay Tinos, the port's own text face.
 
@@ -36,6 +37,9 @@ BEARING = (0.2, 0.5)    # least and most room beside an edge that does not join
 NARROW = '\u0622\u0623\u0625\u0627\u060c\u061b'     # alefs and marks may take two columns
 FORMS = [cp for cp in range(0xFE80, 0xFEFD) if unicodedata.decomposition(chr(cp))]
 MARKS = [0x061F, 0x060C, 0x061B]    # question mark, comma, semicolon
+VOWELS = [0x064B, 0x064E, 0x064F, 0x0650, 0x0651]   # fathatan, fatha, damma, kasra, shadda
+VOWEL_ROWS = {0x064B: 3.0, 0x064E: 1.6, 0x064F: 3.2, 0x0650: 1.6, 0x0651: 3.0}
+VOWEL_BASE = 5.0    # rows above the baseline; the game moves it to its letter
 
 # Reh, zain and waw: the tail runs under the next letter, which a cell cannot
 # do, so they are drawn narrower instead of leaving a hole there.
@@ -59,6 +63,7 @@ class Source:
             font.save(path)
         self.glyphs = font.getGlyphSet()
         self.order = font.getGlyphOrder()
+        self.cmap = font.getBestCmap()
         self.hb = hb.Font(hb.Face(hb.Blob.from_file_path(path)))
 
     def outline(self, cp):
@@ -146,6 +151,19 @@ def refit(src, cp, scale, px, tight):
     return glyph, cols
 
 
+def refit_vowel(src, cp, px):
+    rec = DecomposingRecordingPen(src.glyphs)
+    src.glyphs[src.cmap[cp]].draw(rec)
+    pen = BoundsPen(None)
+    rec.replay(pen)
+    x0, y0, x1, y1 = pen.bounds
+    k = VOWEL_ROWS[cp] * px / (y1 - y0)
+    tt = TTGlyphPen(None)
+    quad = Cu2QuPen(tt, 0.6, reverse_direction=False)
+    rec.replay(TransformPen(quad, Transform(k, 0, 0, k, -x0 * k, VOWEL_BASE * px - y0 * k)))
+    return tt.glyph()
+
+
 def join_band(src):
     """Top and bottom of the connecting stroke, read off the tatweel."""
     buf = hb.Buffer()
@@ -179,8 +197,8 @@ def main():
 
     order = out.getGlyphOrder()
     cmap = {}
-    for cp in FORMS + MARKS:
-        glyph, cols = refit(src, cp, scale, px, a.tight)
+    for cp in FORMS + MARKS + VOWELS:
+        glyph, cols = (refit_vowel(src, cp, px), 0) if cp in VOWELS else refit(src, cp, scale, px, a.tight)
         name = 'ar%04X' % cp
         order.append(name)
         out['glyf'].glyphs[name] = glyph

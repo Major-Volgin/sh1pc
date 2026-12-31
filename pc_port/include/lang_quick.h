@@ -52,8 +52,9 @@ int Pc_LangQuickFontPaths(const char** out, int max);
 const char* Pc_LangVisual(const char* in, char* buf, int bufSize);
 
 /* The same for one line already decoded to codepoints, Arabic or not. `out`
- * holds up to `n` codepoints; returns how many it got. n <= LANG_VISUAL_MAX. */
+ * holds up to `n` codepoints; returns how many it got. n <= LANG_VISUAL_MAX.
+ * Vowel marks are dropped unless kept, and then stand left of their letter. */
 #define LANG_VISUAL_MAX 512
-int Pc_LangVisualLine(const unsigned int* in, int n, unsigned int* out);
+int Pc_LangVisualLine(const unsigned int* in, int n, unsigned int* out, int keepMarks);
 
 #endif

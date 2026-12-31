@@ -15,6 +15,7 @@ tooling to regenerate it and (later) import a finished translation back.
 | `SilentHill_RU_for_review.txt` | That output, for the Russian reviewer. |
 | `make_update_template.py` | `python make_update_template.py pl` writes `SilentHill_PL_for_update.txt`: the template pre-filled from a shipping pack, so a translator only fills the empty lines (text added since their last pass). |
 | `SilentHill_PL_translation.txt` | The Polish master the shipped `pl.lang` is built from. |
+| `ARABIC_PROOFREADING.md` | Lines of the shipped `ar.lang` whose translation is uncertain, for the Arabic proofreader. |
 
 ## What's covered (1938 entries)
 

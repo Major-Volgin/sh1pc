@@ -92,6 +92,11 @@ void Font_UseRussianLayout(void);
  * changing nothing, when that face cannot be read. */
 int  Font_UseArabicLayout(void);
 
+/* True when `charCode` is one of that atlas's vowel marks, which has no advance
+ * and stands on `letter`, the character drawn before it: `dx`, `dy` are from
+ * that letter's own position. */
+int  Font_ArabicMark(unsigned int charCode, unsigned int letter, int* dx, int* dy);
+
 /* Build the active pack's letterforms into freshly-read FONT16 pixels, before
  * upload. No-op when the active pack needs no glyphs of its own. */
 void Font_PatchPackGlyphs(void* pixels, int widthWords, int height);

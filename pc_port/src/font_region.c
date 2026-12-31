@@ -92,11 +92,14 @@ static s_FontLayout       s_FontLayout_EUR_RU = { 126, 128, 6, 0x0C, 0x3FF3, 31,
 #define AR_VRAM_H  (AR_ROWS * 16)
 #define AR_CLUT_X  160
 #define AR_CLUT_Y  100
+#define AR_MARK_RISE 2
 #define AR_CLUT_ID ((AR_CLUT_Y << 6) | (AR_CLUT_X >> 4))
 
 static unsigned char      s_ArabicWidths[AR_CELLS];
 static const s_FontLayout s_FontLayout_Arabic = { AR_CELLS, AR_VRAM_Y, 16, 0x0C, AR_CLUT_ID, 31, s_ArabicWidths };
 static int                s_ArabicLayoutActive;
+static signed char        s_ArabicTop[AR_CELLS];    /* rows of a cell its ink spans */
+static signed char        s_ArabicBottom[AR_CELLS];
 static unsigned char*     s_ArabicImage; /* drawn, not yet registered */
 static int                s_ArabicImageW, s_ArabicImageH;
 
@@ -2193,12 +2196,66 @@ static unsigned int FontArabicCodepoint(int cell, unsigned int* alt)
     switch (byte)
     {
         case 0x7F: return '%';
+        case AR_PACK_MARK_FATHATAN: return 0x64B;
+        case AR_PACK_MARK_SHADDA:   return 0x651;
+        case AR_PACK_MARK_FATHA:    return 0x64E;
+        case AR_PACK_MARK_DAMMA:    return 0x64F;
+        case AR_PACK_MARK_KASRA:    return 0x650;
         case 0xFD: return 0x61F;
         case 0xFE: return 0x60C;
         case 0xFF: return 0x61B;
         default:   break;
     }
     return (byte >= 0x80) ? 0xFE80u + (unsigned int)(byte - 0x80) : FontTtfSymbol(cell, alt);
+}
+
+static int ArabicIsMark(unsigned int cp)
+{
+    return cp >= 0x64B && cp <= 0x652;
+}
+
+/* The rows of a drawn cell that hold ink, as the drawer counts them. */
+static void FontArabicMeasure(int cell, const unsigned char* rgba, int W, int ox, int oy)
+{
+    const int S = FONT_TTF_SCALE;
+    int       top = CELL_H * S, bottom = 0, x, y;
+
+    for (y = 0; y < CELL_H * S; y++)
+    {
+        for (x = 0; x < CELL_W * S; x++)
+        {
+            if (rgba[((size_t)(oy + y) * W + ox + x) * 4 + 3] >= 0x80)
+            {
+                top    = (y < top) ? y : top;
+                bottom = y + 1;
+            }
+        }
+    }
+    s_ArabicTop[cell]    = (signed char)((top + S / 2) / S);
+    s_ArabicBottom[cell] = (signed char)((bottom + S / 2) / S);
+}
+
+int Font_ArabicMark(unsigned int charCode, unsigned int letter, int* dx, int* dy)
+{
+    const int    cell = (int)charCode - GLYPH_TABLE_ASCII_OFFSET;
+    const int    on   = (int)letter - GLYPH_TABLE_ASCII_OFFSET;
+    unsigned int alt;
+
+    if (!s_ArabicLayoutActive || cell < 0 || cell >= AR_CELLS || !ArabicIsMark(FontArabicCodepoint(cell, &alt)))
+        return 0;
+
+    *dx = 0;
+    *dy = 0;
+    if (on >= 0 && on < AR_CELLS)
+    {
+        *dx = (s_ArabicWidths[on] - (int)(FONT_TTF_MARK_COL * 2.0f)) / 2;
+        *dy = (charCode == AR_PACK_MARK_KASRA) ? s_ArabicBottom[on] - s_ArabicTop[cell]
+                                               : s_ArabicTop[on] - s_ArabicBottom[cell];
+        /* Over the tallest letters it may lean into the line above, no more. */
+        if (s_ArabicTop[cell] + *dy < -AR_MARK_RISE)
+            *dy = -AR_MARK_RISE - s_ArabicTop[cell];
+    }
+    return 1;
 }
 
 int Font_UseArabicLayout(void)
@@ -2250,9 +2307,11 @@ int Font_UseArabicLayout(void)
             }
             else if (glyph != 0)
             {
-                drawn += FontTtfDrawCell(&face, glyph, FontTtfFlags(cp), -1, 0, 0, s_ArabicImage, W, ox, oy, cov, &adv);
+                drawn += FontTtfDrawCell(&face, glyph, FontTtfFlags(cp), ArabicIsMark(cp) ? 0 : -1, 0, 0,
+                                         s_ArabicImage, W, ox, oy, cov, &adv);
             }
-            s_ArabicWidths[cell] = (unsigned char)adv;
+            s_ArabicWidths[cell] = ArabicIsMark(cp) ? 0 : (unsigned char)adv;
+            FontArabicMeasure(cell, s_ArabicImage, W, ox, oy);
         }
         free(cov);
         free(face.data);

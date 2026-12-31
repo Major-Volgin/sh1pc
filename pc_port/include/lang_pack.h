@@ -58,6 +58,10 @@ int Pc_LangPackActive(void);
  * letters and lays each line out right to left (lang_ar_pack.c). */
 #define LANG_PACK_FONT_ARABIC   6
 
+/* True for a map message in the Arabic pack's own letters, which runs right to
+ * left. One the pack lacks stays English, and one a mod replaced is not Arabic. */
+int Pc_LangPackMsgRtl(const char* msg);
+
 /* The two that index the embedded kanji font rather than the glyph atlas. */
 #define LangPackFontIsKanji(f) ((f) == LANG_PACK_FONT_SJIS || (f) == LANG_PACK_FONT_CHINESE)
 

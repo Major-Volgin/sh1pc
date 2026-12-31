@@ -13,6 +13,7 @@
 #include "main/fileinfo.h" /* g_GameRegion */
 #include "pc_config.h"     /* g_PcConfig.textSize */
 #include "lang_ar.h"       /* Arabic discs: the USA patch draws right to left. */
+#include "lang_pack.h"     /* Pc_LangPackMsgRtl: the Arabic pack does too. */
 
 #include <string.h>
 
@@ -286,8 +287,8 @@ void Gfx_StringSetPosition(s32 x, s32 y) // 0x8004A87C
 /* Map-message line starts. Retail centres a line by starting half its width
  * LEFT of centre and drawing rightward; the USA Arabic patch starts half its
  * width RIGHT of centre and draws leftward, and its ~T margin is +120. */
-#define PC_MSG_START(width) (Pc_ArRtl() ? ((width) >> 1) : -((width) >> 1))
-#define PC_MSG_TAB_X        (Pc_ArRtl() ? 120 : -120)
+#define PC_MSG_START(width) (rtl ? ((width) >> 1) : -((width) >> 1))
+#define PC_MSG_TAB_X        (rtl ? 120 : -120)
 
 /* String space, as g_StringPosition; empty when x1 <= x0. */
 static s32 s_PcClipX0;
@@ -391,6 +392,12 @@ bool Gfx_StringDraw(char* str, s32 strLength) // 0x8004A8E8
     s32       posX0;
     s32       posY0;
     bool      rtl;
+    bool      arDisc;
+    s32       lineX;
+    u32       lastChar;
+    s32       lastX;
+    s32       markX;
+    s32       markY;
     GsOT*     otMark;
 #endif
 
@@ -408,7 +415,7 @@ bool Gfx_StringDraw(char* str, s32 strLength) // 0x8004A8E8
     /* Call sites pass a glyph budget sized for their English literal (5 for
      * the save screen's Data/Save/Time, 10 for inventory labels). An Arabic
      * translation is its own complete string and longer: draw it to its NUL. */
-    if (Pc_ArActive() && strCpy != (u8*)str)
+    if ((Pc_ArActive() || (Pc_LangPackActive() && Pc_LangPackFont() == LANG_PACK_FONT_ARABIC)) && strCpy != (u8*)str)
     {
         sizeCpy = 0x7FFF;
     }
@@ -421,6 +428,19 @@ bool Gfx_StringDraw(char* str, s32 strLength) // 0x8004A8E8
     posX = g_StringPosition.vx;
     posY = g_StringPosition.vy;
 #ifdef SH_PC_PORT
+    arDisc = Pc_ArRtl();
+    rtl    = arDisc;
+    lineX  = g_StringPositionX1;
+    if (*strCpy == AR_PACK_RTL)
+    {
+        rtl   = true;
+        posX  = -posX;
+        lineX = -lineX;
+        strCpy++;
+    }
+    lastChar = 0;
+    lastX    = posX;
+
     posX0 = posX;
     posY0 = posY;
 #endif
@@ -433,7 +453,6 @@ bool Gfx_StringDraw(char* str, s32 strLength) // 0x8004A8E8
      * `!`/`&` cell remaps (those cells are letters there) and the wide space,
      * and queues its four combining marks one OT slot later so they land on
      * the letter instead of under it. */
-    rtl    = Pc_ArRtl();
     otMark = &g_OtTags0[g_ActiveBufferIdx][g_Strings2dLayerIdx + 1];
 #endif
 
@@ -451,7 +470,7 @@ bool Gfx_StringDraw(char* str, s32 strLength) // 0x8004A8E8
 
         // Convert literal `!` and `&` into `char`s mappable to representative atlas glyphs.
 #ifdef SH_PC_PORT
-        if (rtl)
+        if (arDisc)
         {
         }
         else
@@ -476,7 +495,7 @@ bool Gfx_StringDraw(char* str, s32 strLength) // 0x8004A8E8
         }
         // Wide space.
 #ifdef SH_PC_PORT
-        else if (charCode == '\v' && !rtl)
+        else if (charCode == '\v' && !arDisc)
 #else
         else if (charCode == '\v')
 #endif
@@ -581,15 +600,27 @@ bool Gfx_StringDraw(char* str, s32 strLength) // 0x8004A8E8
                 s32   vTop;
                 u32   page;
                 s32   drawY;
-                GsOT* otGlyph = (rtl && Pc_ArRtlMark(charCode)) ? otMark : ot;
+                GsOT* otGlyph = (arDisc && Pc_ArRtlMark(charCode)) ? otMark : ot;
 
                 glyphIdx   = emits[emitIdx].cell;
                 glyphWidth = emits[emitIdx].advance;
                 drawY      = posY + emits[emitIdx].dy;
-                if (rtl)
+                if (Font_ArabicMark(charCode, lastChar, &markX, &markY))
                 {
-                    posX      -= glyphWidth;
-                    glyphWidth = 0;
+                    /* Drawn over its letter; the pen goes back where it was. */
+                    glyphWidth = posX - (lastX + markX);
+                    posX       = lastX + markX;
+                    drawY     += markY;
+                }
+                else
+                {
+                    if (rtl)
+                    {
+                        posX      -= glyphWidth;
+                        glyphWidth = 0;
+                    }
+                    lastChar = charCode;
+                    lastX    = posX;
                 }
                 row        = glyphIdx / FONT_12X16_ATLAS_COLUMN_COUNT;
                 vTop       = g_FontLayout->vBase + ((row % g_FontLayout->rowsPerPage) * FONT_12X16_GLYPH_SIZE_Y);
@@ -717,7 +748,11 @@ bool Gfx_StringDraw(char* str, s32 strLength) // 0x8004A8E8
         // Newline.
         else if (charCode == '\n')
         {
+#ifdef SH_PC_PORT
+            posX  = lineX;
+#else
             posX  = g_StringPositionX1;
+#endif
             posY += FONT_12X16_GLYPH_SIZE_Y;
         }
         // New color.
@@ -783,6 +818,9 @@ s32 Gfx_MapMsg_CalculateWidths(s32 mapMsgIdx) // 0x8004ACF4
             case '\t':
             case '\n':
             case ' ':
+#ifdef SH_PC_PORT
+            case AR_PACK_RTL:
+#endif
                 mapMsg++;
                 break;
 
@@ -941,6 +979,11 @@ s32 Gfx_MapMsg_StringDraw(char* mapMsg, s32 strLength) // 0x8004AF18
     bool      pcTerminated;
     bool      pcBudgetMax;
     bool      rtl;
+    bool      arDisc;
+    u32       lastChar;
+    s32       lastX;
+    s32       markX;
+    s32       markY;
     GsOT*     otMark;
 #endif
 
@@ -978,7 +1021,10 @@ s32 Gfx_MapMsg_StringDraw(char* mapMsg, s32 strLength) // 0x8004AF18
     color               = STRING_COLORS[g_StringColorId];
 #ifdef SH_PC_PORT
     /* See Gfx_StringDraw: same right-to-left rewrite in the USA Arabic patch. */
-    rtl                 = Pc_ArRtl();
+    arDisc              = Pc_ArRtl();
+    rtl                 = arDisc || Pc_LangPackMsgRtl(pcPageBase);
+    lastChar            = 0;
+    lastX               = 0;
     otMark              = (GsOT*)&g_OtTags0[g_ActiveBufferIdx][7];
     g_StringPosition.vx = PC_MSG_START(g_MapMsg_Widths[0]);
 #else
@@ -1085,7 +1131,7 @@ s32 Gfx_MapMsg_StringDraw(char* mapMsg, s32 strLength) // 0x8004AF18
         charCode = *mapMsg;
 #endif
 #ifdef SH_PC_PORT
-        if (rtl)
+        if (arDisc)
         {
         }
         else
@@ -1115,6 +1161,9 @@ s32 Gfx_MapMsg_StringDraw(char* mapMsg, s32 strLength) // 0x8004AF18
             // Ignore spaces and tabs.
             case ' ':
             case '\t':
+#ifdef SH_PC_PORT
+            case AR_PACK_RTL:
+#endif
                 mapMsg++;
                 break;
 
@@ -1385,15 +1434,26 @@ s32 Gfx_MapMsg_StringDraw(char* mapMsg, s32 strLength) // 0x8004AF18
                     s32   vTop;
                     u32   page;
                     s32   drawY;
-                    GsOT* otGlyph = (rtl && Pc_ArRtlMark((u32)charCode)) ? otMark : ot;
+                    GsOT* otGlyph = (arDisc && Pc_ArRtlMark((u32)charCode)) ? otMark : ot;
 
                     idx       = emits[emitIdx].cell;
                     charWidth = emits[emitIdx].advance;
                     drawY     = glyphPosY + emits[emitIdx].dy;
-                    if (rtl)
+                    if (Font_ArabicMark((u32)charCode, lastChar, &markX, &markY))
                     {
-                        glyphPosX -= charWidth;
-                        charWidth  = 0;
+                        charWidth = glyphPosX - (lastX + markX);
+                        glyphPosX = lastX + markX;
+                        drawY    += markY;
+                    }
+                    else
+                    {
+                        if (rtl)
+                        {
+                            glyphPosX -= charWidth;
+                            charWidth  = 0;
+                        }
+                        lastChar = (u32)charCode;
+                        lastX    = glyphPosX;
                     }
                     row       = idx / FONT_12X16_ATLAS_COLUMN_COUNT;
                     vTop      = g_FontLayout->vBase + ((row % g_FontLayout->rowsPerPage) * FONT_12X16_GLYPH_SIZE_Y);

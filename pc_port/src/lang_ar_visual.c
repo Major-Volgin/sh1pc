@@ -69,7 +69,8 @@ static int IsArabic(unsigned int c)
 
 /* Harakat. The overlays place every glyph at its own advance, so a combining
  * mark would land beside its letter instead of on it; UI text reads fine
- * without them, so they are dropped. */
+ * without them, so they are dropped there. The game's own drawer can stack one
+ * (Font_ArabicMark), so the pack asks for them to be kept. */
 static int IsMark(unsigned int c)
 {
     return (c >= 0x064B && c <= 0x065F) || c == 0x0670;
@@ -97,7 +98,7 @@ static unsigned int LamAlef(unsigned int alef)
     }
 }
 
-static int Shape(const unsigned int* in, int n, unsigned int* out)
+static int Shape(const unsigned int* in, int n, unsigned int* out, int keepMarks)
 {
     int o = 0;
     int i;
@@ -109,7 +110,11 @@ static int Shape(const unsigned int* in, int n, unsigned int* out)
         int          prev, next, joinPrev, joinNext;
 
         if (t == J_TRANSPARENT)
+        {
+            if (keepMarks)
+                out[o++] = c;
             continue;
+        }
         if (t == J_NONE || t == J_CAUSING || s_Forms[c - 0x0621].base == 0)
         {
             out[o++] = c;
@@ -126,7 +131,11 @@ static int Shape(const unsigned int* in, int n, unsigned int* out)
         if (c == 0x0644 && next < n && LamAlef(in[next]) != 0)
         {
             out[o++] = LamAlef(in[next]) + (joinPrev ? 1 : 0);
-            i        = next;
+            for (i++; i < next; i++)
+            {
+                if (keepMarks)
+                    out[o++] = in[i];
+            }
             continue;
         }
 
@@ -196,7 +205,7 @@ static int Utf8Put(unsigned int cp, char* out, int room)
     return 0;
 }
 
-int Pc_LangVisualLine(const unsigned int* in, int n, unsigned int* out)
+int Pc_LangVisualLine(const unsigned int* in, int n, unsigned int* out, int keepMarks)
 {
     unsigned int  cps[LANG_VISUAL_MAX];
     unsigned char ltr[LANG_VISUAL_MAX];
@@ -204,7 +213,7 @@ int Pc_LangVisualLine(const unsigned int* in, int n, unsigned int* out)
 
     if (n > LANG_VISUAL_MAX)
         n = LANG_VISUAL_MAX;
-    n = Shape(in, n, cps);
+    n = Shape(in, n, cps, keepMarks);
 
     /* Signs and separators that belong to a number travel with it, so "+15",
      * "50%" and "1.5" stay whole instead of splitting around the RTL text. */
@@ -279,7 +288,7 @@ const char* Pc_LangVisual(const char* in, char* buf, int bufSize)
     if (!any)
         return in;
 
-    n = Pc_LangVisualLine(logical, n, visual);
+    n = Pc_LangVisualLine(logical, n, visual, 0);
     for (i = 0, o = 0; i < n && o < bufSize - 4; i++)
         o += Utf8Put(visual[i], buf + o, bufSize - 1 - o);
     buf[o] = '\0';

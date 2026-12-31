@@ -46,10 +46,29 @@ const char* Pc_ArMenuText(const char* us);
 int Pc_ArEncode(const char* utf8, int disc, char* out, int outCap);
 
 /* A value of the Arabic language pack (!font=arabic: UTF-8, reading order) into
- * the bytes its atlas draws, left to right; returns the length written. Codes
- * can multiply when a line is turned round, hence the room a pack needs. */
+ * the bytes its atlas draws; returns the length written. Codes can multiply
+ * when a line is turned round, hence the room a pack needs. */
 #define AR_PACK_TEXT_ROOM(packBytes) ((packBytes) * 4 + 16)
-size_t Pc_LangArPackText(const char* in, char* out, size_t outSize);
+
+typedef enum
+{
+    AR_PACK_LABEL = 0, /* drawn left to right from the English position */
+    AR_PACK_MESSAGE,   /* a map message, drawn right to left */
+    AR_PACK_BLOCK      /* the same for Gfx_StringDraw, told by AR_PACK_RTL */
+} e_ArPackText;
+
+/* First byte of a string Gfx_StringDraw is to draw right to left, its start
+ * mirrored about the middle of the screen. */
+#define AR_PACK_RTL 0x0E
+
+size_t Pc_LangArPackText(const char* in, char* out, size_t outSize, e_ArPackText kind);
+
+/* The marks the pack's atlas stacks on the letter before them. */
+#define AR_PACK_MARK_FATHATAN '@'
+#define AR_PACK_MARK_SHADDA   '`'
+#define AR_PACK_MARK_FATHA    '{'
+#define AR_PACK_MARK_DAMMA    '|'
+#define AR_PACK_MARK_KASRA    '}'
 
 /* Layout constants the patches rewrote: `ar` on that disc, `def` otherwise. */
 #define PC_AR_USA(ar, def) (Pc_ArDisc() == AR_DISC_USA_MANSOUR ? (ar) : (def))

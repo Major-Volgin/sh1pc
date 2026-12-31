@@ -547,7 +547,23 @@ void Pc_LangPackListRescan(void)
     s_PackListCount = -1;
 }
 
-static char* ArabicValue(char* s, size_t fileSize)
+/* What Gfx_StringDraw draws as running text: descriptions, the lines shown in
+ * their place, and the choices of a prompt, which are messages with no codes. */
+static e_ArPackText ArabicKind(const char* key, const char* value)
+{
+    if (strncmp(key, "MENU.", 5) == 0)
+    {
+        key += 5;
+        return (strcmp(key, "Can't_use_it_here.") == 0 ||
+                strncmp(key, "Too_dark_to_look_at\n", 20) == 0 ||
+                strncmp(key, "I_don't_have_the_map\n", 21) == 0) ? AR_PACK_BLOCK : AR_PACK_LABEL;
+    }
+    if (strncmp(key, "ITEM_NAME.", 10) == 0 || strncmp(key, "QUICK.", 6) == 0)
+        return AR_PACK_LABEL;
+    return (strncmp(key, "ITEM_DESC.", 10) == 0 || strchr(value, '~') == NULL) ? AR_PACK_BLOCK : AR_PACK_MESSAGE;
+}
+
+static char* ArabicValue(const char* key, char* s, size_t fileSize)
 {
     const size_t cap = AR_PACK_TEXT_ROOM(fileSize);
     char*        out;
@@ -560,7 +576,7 @@ static char* ArabicValue(char* s, size_t fileSize)
             return s;
     }
     out = s_ArText + s_ArTextUsed;
-    s_ArTextUsed += Pc_LangArPackText(s, out, cap - s_ArTextUsed) + 1;
+    s_ArTextUsed += Pc_LangArPackText(s, out, cap - s_ArTextUsed, ArabicKind(key, s)) + 1;
     return out;
 }
 
@@ -681,7 +697,7 @@ int Pc_LangPackLoad(const char* code)
             if (strncmp(line, "MENU.", 5) == 0 || strncmp(line, "QUICK.", 6) == 0)
                 utf8 = strdup(eq);
             if (s_Font == LANG_PACK_FONT_ARABIC)
-                eq = ArabicValue(eq, (size_t)size);
+                eq = ArabicValue(line, eq, (size_t)size);
             else
                 TranscodeValue(eq);
             TableInsert(line, eq, utf8);
@@ -734,6 +750,18 @@ int Pc_LangPackActive(void)
 int Pc_LangPackFont(void)
 {
     return s_Font;
+}
+
+int Pc_LangPackMsgRtl(const char* msg)
+{
+    if (!s_Active || s_Font != LANG_PACK_FONT_ARABIC)
+        return 0;
+    for (; *msg != '\0'; msg++)
+    {
+        if ((unsigned char)*msg >= 0x80)
+            return 1;
+    }
+    return 0;
 }
 
 const char* Pc_LangPackName(void)
